@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://api.github.com https://*.blob.core.windows.net https://*.actions.githubusercontent.com https://*.githubusercontent.com; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060708">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nova AI">
+  <meta name="format-detection" content="telephone=no">
+  <title>Nova AI</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/nova.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="apple-touch-startup-image" href="splash/1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1260x2736.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="splash/750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="app" hidden>
+    <header class="top">
+      <div class="brand">
+        <img src="icons/nova.svg" alt="">
+        <div class="brand-text"><b>Nova AI</b><span id="sub">bağlanıyor…</span></div>
+      </div>
+      <span id="liveBadge" class="badge live" hidden><i></i>Çalışıyor</span>
+      <button id="refreshBtn" class="icon-btn" type="button" aria-label="Yenile" data-icon="refresh"></button>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ayarlar" data-icon="settings"></button>
+    </header>
+    <div id="banner" class="banner" role="status" hidden></div>
+
+    <main id="scroller">
+      <button id="moreBtn" class="more" type="button" hidden>Daha eski işleri göster</button>
+      <section id="empty" class="empty" hidden>
+        <div class="hero"><img src="icons/nova.svg" alt=""></div>
+        <h1>Ne yapalım?</h1>
+        <p>Modül, ClickGUI, HUD, sıfırdan bir mod… Nova kodu yazar, derler, oyunu açıp test eder. Sen buradan izlersin.</p>
+        <div id="suggest" class="suggest"></div>
+        <div id="installCard" class="install" hidden></div>
+      </section>
+      <div id="thread" class="thread" aria-live="polite"></div>
+    </main>
+
+    <form id="composer" class="composer" autocomplete="off">
+      <div class="opts">
+        <button type="button" id="modeBtn" class="chip"></button>
+        <button type="button" id="effortBtn" class="chip"></button>
+      </div>
+      <div class="box">
+        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Nova'ya ne yapmasını istediğini yaz…" aria-label="İstek"></textarea>
+        <button type="button" id="micBtn" class="icon-btn mic" aria-label="Sesle yaz" data-icon="mic"></button>
+        <button type="submit" id="sendBtn" class="send" aria-label="Gönder" data-icon="arrow" disabled></button>
+      </div>
+    </form>
+  </div>
+
+  <section id="setup" class="setup" hidden>
+    <div class="setup-in">
+      <div class="hero"><img src="icons/nova.svg" alt=""></div>
+      <h1>Nova'yı telefonuna bağla</h1>
+      <p class="lead">Nova, GitHub'daki deponda Claude üyeliğinle çalışır. Telefonun işleri başlatabilsin diye bir kere GitHub anahtarı eklemen yeterli.</p>
+      <div id="setupInstall" class="install" hidden></div>
+
+      <div id="setupToken">
+        <ol class="steps">
+          <li>
+            <b>Anahtar oluştur</b>
+            <p>Aşağıdaki düğme GitHub'da hazır doldurulmuş sayfayı açar. Orada:</p>
+            <ul>
+              <li><b>Repository access</b> → <i>Only select repositories</i> → <b>nova-client</b></li>
+              <li><b>Permissions</b> → <i>Actions</i> → <b>Read and write</b> (hazır seçili değilse)</li>
+              <li>En altta <b>Generate token</b> → çıkan <code>github_pat_…</code> anahtarını kopyala</li>
+            </ul>
+            <a id="tokenLink" class="btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer"><span data-icon="key"></span>GitHub'da anahtar oluştur</a>
+          </li>
+          <li>
+            <b>Buraya yapıştır</b>
+            <div class="row">
+              <input id="tokenInput" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub anahtarı">
+              <button id="pasteBtn" class="btn" type="button">Yapıştır</button>
+            </div>
+            <button id="connectBtn" class="btn primary wide" type="button">Bağlan</button>
+          </li>
+        </ol>
+      </div>
+
+      <div id="setupRepo" hidden>
+        <h2>Hangi depo?</h2>
+        <p class="lead small">Anahtarın gördüğü depolardan Nova'nın iş akışı (ai.yml) olanlar:</p>
+        <div id="repoList" class="repo-list"></div>
+        <div class="row">
+          <input id="repoInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="kullanıcı/depo" aria-label="Depo adı">
+          <button id="repoBtn" class="btn" type="button">Seç</button>
+        </div>
+      </div>
+
+      <p id="setupMsg" class="msg" role="alert"></p>
+      <p class="fine">Anahtar sadece bu telefonda saklanır ve sadece GitHub'a gönderilir. İstediğin zaman Ayarlar'dan silebilir ya da GitHub'da iptal edebilirsin.</p>
+    </div>
+  </section>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-back" data-close></div>
+    <div class="sheet-card" role="dialog" aria-modal="true">
+      <div class="grab" data-grab><i></i></div>
+      <div id="sheetBody" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="viewer" class="viewer" hidden>
+    <div id="viewerTrack" class="viewer-track"></div>
+    <div id="viewerCap" class="viewer-cap"></div>
+    <button id="viewerClose" class="icon-btn" type="button" aria-label="Kapat" data-icon="x"></button>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
