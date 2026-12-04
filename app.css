@@ -209,7 +209,9 @@ body.kb .composer { padding-bottom: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface); color: var(--text-2); font-size: 13.5px; white-space: nowrap; }
 .chip svg { width: 15px; height: 15px; color: var(--muted); }
 .chip b { color: var(--text); font-weight: 600; }
-.box { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 24px; padding: 5px 5px 5px 16px; }
+.box { display: flex; align-items: flex-end; gap: 2px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 24px; padding: 5px 5px 5px 2px; }
+.attach { width: 40px; height: 40px; margin: 2px 0; border-radius: 50%; color: var(--muted); }
+.attach svg { width: 21px; height: 21px; }
 .box:focus-within { border-color: rgba(var(--accent-rgb), .45); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .08); }
 #input { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font-size: 16px; line-height: 1.4; padding: 9px 0; max-height: 168px; }
 #input::placeholder { color: var(--faint); }
@@ -317,6 +319,24 @@ details summary { cursor: pointer; color: var(--text-2); font-size: 14.5px; padd
 .seg button i { width: 10px; height: 10px; border-radius: 50%; }
 .seg button.sel { background: var(--surface-3); color: var(--text); font-weight: 600; }
 .btns { display: grid; gap: 8px; margin-top: 16px; }
+
+/* ---------- Claude'u bagla ---------- */
+.ccard { display: flex; align-items: center; gap: 12px; margin: 22px 0 4px; padding: 12px 12px 12px 14px; border-radius: 18px; background: rgba(var(--accent-rgb), .08); border: 1px solid rgba(var(--accent-rgb), .3); }
+.ccard[hidden] { display: none; }
+.ccard div { flex: 1; font-size: 15px; }
+.ccard small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.cc-ic { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(var(--accent-rgb), .16); color: var(--accent); flex: none; }
+.cc-ic svg { width: 18px; height: 18px; }
+.opt > svg { color: var(--accent); flex: none; }
+.rec { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); background: rgba(var(--accent-rgb), .12); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.okline { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 14.5px; margin: 4px 0 10px; }
+.okline svg { width: 18px; height: 18px; flex: none; }
+.okline.big { font-size: 18px; font-weight: 600; margin-top: 14px; }
+.cwait { display: flex; align-items: center; gap: 14px; padding: 18px 4px; }
+.cwait div { flex: 1; }
+.cwait small { display: block; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+[data-cl] .btn.wide { margin-top: 10px; }
+[data-cl] ol.plain { margin-top: 4px; }
 .btns.two { grid-template-columns: 1fr 1fr; }
 
 /* ---------- resim gorucu ---------- */
@@ -347,3 +367,22 @@ details summary { cursor: pointer; color: var(--text-2); font-size: 14.5px; padd
   .sheet-card { left: 50%; right: auto; width: 640px; transform: translate(-50%, 100%); }
   .sheet.open .sheet-card { transform: translate(-50%, 0); }
 }
+
+/* ---------- dosya ekleri ---------- */
+.atts { display: flex; gap: 8px; overflow-x: auto; margin: 0 2px 8px; padding-bottom: 2px; scrollbar-width: none; }
+.atts::-webkit-scrollbar { display: none; }
+.att { position: relative; flex: none; display: flex; align-items: center; gap: 8px; max-width: 220px; padding: 6px 30px 6px 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border-2); }
+.att img, .att .ai { width: 40px; height: 40px; border-radius: 9px; object-fit: cover; flex: none; background: var(--surface-3); display: grid; place-items: center; color: var(--text-2); }
+.att .ai svg { width: 20px; height: 20px; }
+.att div { min-width: 0; display: flex; flex-direction: column; }
+.att b { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att small { font-size: 11.5px; color: var(--muted); }
+.att button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); }
+.att button svg { width: 13px; height: 13px; }
+.ek { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ek:first-child { margin-top: 0; }
+.ek span { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 9px; border-radius: 10px; background: rgba(255, 255, 255, .06); border: 1px solid var(--border-2); font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ek svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+ol.plain { margin: 12px 0 4px; padding-left: 22px; color: var(--text-2); line-height: 1.5; }
+ol.plain li { margin: 6px 0; }
+ol.plain b { color: var(--text); }

@@ -1,7 +1,7 @@
 // Nova AI - cevrimdisi kabuk. Kendi dosyalari once agdan (guncel kalsin), ag yoksa onbellekten.
 // GitHub'a giden istekler (api.github.com) hic onbelleklenmez.
-const CACHE = "nova-1.0.0";
-const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icons/nova.svg", "icons/icon-180.png"];
+const CACHE = "nova-1.2.0";
+const SHELL = ["./", "index.html", "app.css", "app.js", "nacl-fast.min.js", "seal.js", "manifest.webmanifest", "icons/nova.svg", "icons/icon-180.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

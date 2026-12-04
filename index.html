@@ -53,6 +53,7 @@
         <div id="installCard" class="install" hidden></div>
       </section>
       <div id="thread" class="thread" aria-live="polite"></div>
+      <div id="claudeCard" class="ccard" role="region" aria-label="Claude bağlantısı" hidden></div>
     </main>
 
     <form id="composer" class="composer" autocomplete="off">
@@ -60,7 +61,10 @@
         <button type="button" id="modeBtn" class="chip"></button>
         <button type="button" id="effortBtn" class="chip"></button>
       </div>
+      <div id="atts" class="atts" hidden></div>
       <div class="box">
+        <button type="button" id="attachBtn" class="icon-btn attach" aria-label="Dosya ekle" data-icon="clip"></button>
+        <input id="fileInput" type="file" multiple hidden>
         <textarea id="input" rows="1" enterkeyhint="send" placeholder="Nova'ya ne yapmasını istediğini yaz…" aria-label="İstek"></textarea>
         <button type="button" id="micBtn" class="icon-btn mic" aria-label="Sesle yaz" data-icon="mic"></button>
         <button type="submit" id="sendBtn" class="send" aria-label="Gönder" data-icon="arrow" disabled></button>
@@ -82,7 +86,7 @@
             <p>Aşağıdaki düğme GitHub'da hazır doldurulmuş sayfayı açar. Orada:</p>
             <ul>
               <li><b>Repository access</b> → <i>Only select repositories</i> → <b>nova-client</b></li>
-              <li><b>Permissions</b> → <i>Actions</i> → <b>Read and write</b> (hazır seçili değilse)</li>
+              <li><b>Permissions</b> → <i>Actions</i>, <i>Contents</i> ve <i>Secrets</i> → <b>Read and write</b> (hazır seçili değilse)</li>
               <li>En altta <b>Generate token</b> → çıkan <code>github_pat_…</code> anahtarını kopyala</li>
             </ul>
             <a id="tokenLink" class="btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer"><span data-icon="key"></span>GitHub'da anahtar oluştur</a>

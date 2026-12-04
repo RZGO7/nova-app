@@ -4,11 +4,17 @@
 // bitince ozeti, ekran goruntulerini ve dosyalari gosterir. Tek sunucu GitHub'dir (api.github.com);
 // anahtar sadece bu telefonda (localStorage) durur.
 (() => {
-  const VERSION = "1.0.0";
+  const VERSION = "1.2.0";
   const API = "https://api.github.com";
   const WORKFLOW = "ai.yml";
   const OLD_TITLE = "Nova AI (telefondan calistir)";
-  const TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=Nova+iPhone&description=Nova+AI+telefon+uygulamasi&expires_in=366&actions=write";
+  const TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=Nova+iPhone&description=Nova+AI+telefon+uygulamasi&expires_in=366&actions=write&contents=write&secrets=write";
+  const TOKENS_URL = "https://github.com/settings/personal-access-tokens";
+  // Telefondan eklenen dosyalar bu dala yuklenir; is akisi (ai.yml) oradan alip yapay zekaya verir.
+  const EKLER_BRANCH = "nova-ekler";
+  const MAX_FILE = 25 * 1048576;
+  const MAX_TOTAL = 60 * 1048576;
+  const MAX_FILES = 10;
   const QUEUED = new Set(["queued", "waiting", "pending", "requested"]);
 
   const MODES = [
@@ -51,6 +57,8 @@
 
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    clip: '<path d="m21 11.5-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"/>',
+    music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
@@ -145,6 +153,8 @@
     fastUntil: 0,
     firstLoad: true,
     speaking: null,
+    atts: [], // yazma kutusunda secili dosyalar: { file, name, size, type, url }
+    claude: null, // depoda Claude anahtari: "uyelik" | "api" | false (yok) | "izin" (bakma izni yok) | null
   };
   const saveLocal = () => {
     const ids = Object.keys(S.local).sort((a, b) => b - a);
@@ -165,7 +175,7 @@
       return `GitHub istek sınırı doldu; ${t ? clock(new Date(t)) : "biraz sonra"} tekrar dene.`;
     }
     if (res.status === 403 && /not accessible|permission/i.test(m)) {
-      return "Anahtarın bu iş için izni yok. GitHub'da anahtara Actions: Read and write izni ver.";
+      return "Anahtarın bu iş için izni yok. GitHub'da anahtara Actions, Contents ve Secrets: Read and write izni ver.";
     }
     if (res.status === 404) return "Bulunamadı: depo, iş akışı ya da anahtarın izni eksik olabilir.";
     if (res.status === 422) return "GitHub isteği kabul etmedi: " + m;
@@ -400,7 +410,11 @@
     let cont = 0;
     const m = /^DEVAM (\d+):\s*/.exec(text || "");
     if (m) { cont = Number(m[1]); text = text.slice(m[0].length); }
-    return { loc, res, text, cont, mode: (res && res.mod) || loc.mode || "", effort: (res && res.efor) || loc.effort || "" };
+    text = (text || "").split("\n\n[Ekler]")[0];
+    const files = res && Array.isArray(res.ekler) && res.ekler.length ? res.ekler.map((e) => ({ ad: e.ad, boyut: e.boyut }))
+      : loc.files || [];
+    const ekler = (res && res.ekler_girdi) || loc.ekler || "";
+    return { loc, res, text, cont, files, ekler, mode: (res && res.mod) || loc.mode || "", effort: (res && res.efor) || loc.effort || "" };
   }
   function stateOf(run, res) {
     if (run.status !== "completed") return run.status === "in_progress" ? "running" : "queued";
@@ -494,7 +508,7 @@
     S.pending = S.pending.filter((p) => {
       if (p.id) return !known.has(p.id) && now - p.at < 10 * 60e3;
       const run = S.runs.find((r) => !S.local[r.id] && r.title === p.text && Date.parse(r.created) > p.at - 120e3);
-      if (run) { S.local[run.id] = { text: p.text, mode: p.mode, effort: p.effort, at: p.at }; saveLocal(); return false; }
+      if (run) { S.local[run.id] = { text: p.text, mode: p.mode, effort: p.effort, at: p.at, ekler: p.ekler, files: p.files }; saveLocal(); return false; }
       return now - p.at < 10 * 60e3;
     });
     savePending();
@@ -595,13 +609,22 @@
     }
   }, { root: scroller, rootMargin: "400px 0px" }) : null;
 
-  function youHtml(text, cont, mode, effort, at, no) {
+  function fileIcon(name) {
+    const n = String(name || "").toLowerCase();
+    if (/\.(png|jpe?g|gif|webp|heic|heif|bmp|svg)$/.test(n)) return "image";
+    if (/\.(mp3|m4a|wav|aac|ogg|flac)$/.test(n)) return "music";
+    if (/\.(mp4|mov|m4v|webm)$/.test(n)) return "film";
+    return "file";
+  }
+  const filesHtml = (files) => files && files.length
+    ? `<div class="ek">${files.map((f) => `<span>${icon(fileIcon(f.ad))}${esc(f.ad)}</span>`).join("")}</div>` : "";
+  function youHtml(text, cont, mode, effort, at, no, files) {
     const meta = [modeOf(mode)?.label, effortOf(effort)?.label, when(at)].filter(Boolean).join(" · ");
-    const body = text ? esc(text) : `<span class="old">Eski iş #${esc(no || "")}</span>`;
-    return `<div class="you"><div class="bubble">${cont ? `<span class="tag">${cont}. devam</span>` : ""}${body}</div><div class="meta">${esc(meta)}</div></div>`;
+    const body = text ? esc(text) : files && files.length ? "" : `<span class="old">Eski iş #${esc(no || "")}</span>`;
+    return `<div class="you"><div class="bubble">${cont ? `<span class="tag">${cont}. devam</span>` : ""}${body}${filesHtml(files)}</div><div class="meta">${esc(meta)}</div></div>`;
   }
   function runHtml(run) {
-    const { res, text, cont, mode, effort } = infoOf(run);
+    const { res, text, cont, mode, effort, files } = infoOf(run);
     const st = stateOf(run, res);
     let card;
     if (st === "running" || st === "queued") {
@@ -622,21 +645,22 @@
       const acts = [];
       if (res && res.ozet) acts.push(`<button class="act" data-act="speak">${icon(S.speaking === run.id ? "stop" : "volume")}${S.speaking === run.id ? "Durdur" : "Oku"}</button>`);
       if (res && res.dosyalar && res.dosyalar.length) acts.push(`<button class="act" data-act="open">${icon("download")}${res.dosyalar.length === 1 ? "Jar" : res.dosyalar.length + " jar"}</button>`);
-      if (st === "anahtar-yok" || st === "anahtar") acts.push(`<button class="act primary" data-act="open">${icon("key")}Nasıl eklenir</button>`);
+      if (st === "anahtar-yok" || st === "anahtar") acts.push(`<button class="act primary" data-act="claude">${icon("key")}Claude'u bağla</button>`);
       if (st === "sinir") acts.push(`<button class="act primary" data-act="cont">${icon("repeat")}Devam et</button>`);
       if (st === "hata" || st === "derleme") acts.push(`<button class="act" data-act="log">${icon("terminal")}Kayıt</button>${text ? `<button class="act" data-act="retry">${icon("repeat")}Tekrar dene</button>` : ""}`);
       if (res && res.devam) acts.push(`<span class="act">${icon("repeat")}Devam ediyor</span>`);
       card = `<div class="head"><span class="dot">${icon(d.icon)}</span><b>${esc(title)}</b><span class="when">${took > 0 ? dur(took) : ""}</span></div>
         ${summary || loading}${imgs}${acts.length ? `<div class="acts">${acts.join("")}</div>` : ""}`;
-      return youHtml(text, cont, mode, effort, run.created, run.no) +
+      return youHtml(text, cont, mode, effort, run.created, run.no, files) +
         `<div class="nova ${d.cls}"><div class="av"><img src="icons/nova.svg" alt=""></div><div class="card" data-act="open">${card}</div></div>`;
     }
-    return youHtml(text, cont, mode, effort, run.created, run.no) +
+    return youHtml(text, cont, mode, effort, run.created, run.no, files) +
       `<div class="nova ${st}"><div class="av"><img src="icons/nova.svg" alt=""></div><div class="card" data-act="open">${card}</div></div>`;
   }
   function pendingHtml(p) {
-    return youHtml(p.text, 0, p.mode, p.effort, new Date(p.at).toISOString()) +
-      `<div class="nova queued"><div class="av"><img src="icons/nova.svg" alt=""></div><div class="card"><div class="head"><span class="orb"></span><b>Gönderiliyor</b></div><p class="what">GitHub işi başlatıyor…</p></div></div>`;
+    const what = p.stage ? esc(p.stage) : "GitHub işi başlatıyor…";
+    return youHtml(p.text, 0, p.mode, p.effort, new Date(p.at).toISOString(), "", p.files) +
+      `<div class="nova queued"><div class="av"><img src="icons/nova.svg" alt=""></div><div class="card"><div class="head"><span class="orb"></span><b>Gönderiliyor</b></div><p class="what">${what}</p></div></div>`;
   }
   function place(key, html, id) {
     let el = thread.querySelector(`[data-key="${key}"]`);
@@ -696,7 +720,7 @@
     input.style.height = "auto";
     input.style.height = Math.min(168, input.scrollHeight) + "px";
   }
-  const updateSend = () => { $("#sendBtn").disabled = !input.value.trim() || S.sending; };
+  const updateSend = () => { $("#sendBtn").disabled = (!input.value.trim() && !S.atts.length) || S.sending; };
   function renderComposer() {
     const m = modeOf(prefs.mode) || MODES[0];
     const e = effortOf(prefs.effort) || EFFORTS[0];
@@ -705,31 +729,384 @@
     input.placeholder = m.ph;
   }
   async function submit() {
-    const text = input.value.trim();
+    const atts = S.atts.slice();
+    const text = input.value.trim() || (atts.length ? "Eklediğim dosyalara bak." : "");
     if (!text || S.sending) return;
     if (prefs.mode !== "soru") {
       const waiting = S.runs.find((r) => QUEUED.has(r.status) && infoOf(r).mode !== "soru");
-      if (waiting) return askQueue(waiting, text);
+      if (waiting) return askQueue(waiting, text, atts);
     }
-    await dispatch(text);
+    await dispatch(text, { atts });
   }
+
+  // ---------- dosya ekleme ----------
+  // Secilen dosyalar once deponun "nova-ekler" dalina yuklenir (Git Data API: blob -> agac -> commit -> dal),
+  // is akisi oradan alip ekler/ klasorune koyar. Ana dala ve koda dokunmaz.
+  function renderAtts() {
+    const box = $("#atts");
+    box.hidden = !S.atts.length;
+    box.innerHTML = S.atts.map((a, i) => `<div class="att">${a.url ? `<img alt="" src="${a.url}">` : `<span class="ai">${icon(fileIcon(a.name))}</span>`}
+      <div><b>${esc(a.name)}</b><small>${size(a.size)}</small></div><button type="button" data-rm="${i}" aria-label="Kaldır">${icon("x")}</button></div>`).join("");
+    updateSend();
+  }
+  function addFiles(list) {
+    let total = S.atts.reduce((n, a) => n + a.size, 0);
+    for (const file of list) {
+      if (S.atts.length >= MAX_FILES) { toast(`En fazla ${MAX_FILES} dosya`); break; }
+      if (file.size > MAX_FILE) { toast(`${file.name}: çok büyük (en fazla ${size(MAX_FILE)})`); continue; }
+      if (total + file.size > MAX_TOTAL) { toast(`Toplam en fazla ${size(MAX_TOTAL)}`); break; }
+      total += file.size;
+      const isImg = /^image\/(png|jpe?g|gif|webp)$/i.test(file.type);
+      S.atts.push({ file, name: file.name || "dosya", size: file.size, type: file.type || "", url: isImg ? URL.createObjectURL(file) : "" });
+    }
+    renderAtts();
+  }
+  function clearAtts(keep = false) {
+    if (!keep) for (const a of S.atts) if (a.url) URL.revokeObjectURL(a.url);
+    S.atts = [];
+    renderAtts();
+  }
+  function safeName(name, used) {
+    let n = String(name || "dosya").normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, "-")
+      .replace(/^[.-]+/, "").slice(-80) || "dosya";
+    const dot = n.lastIndexOf(".");
+    const stem = dot > 0 ? n.slice(0, dot) : n, ext = dot > 0 ? n.slice(dot) : "";
+    for (let i = 2; used.has(n.toLowerCase()); i++) n = `${stem}-${i}${ext}`;
+    used.add(n.toLowerCase());
+    return n;
+  }
+  const toBase64 = (file) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(",") + 1));
+    r.onerror = () => reject(new Error(`${file.name} okunamadı.`));
+    r.readAsDataURL(file);
+  });
+  async function uploadAtts(atts, onStage) {
+    const d = new Date();
+    const id = d.toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
+    const folder = `ekler/${id}`;
+    const used = new Set();
+    const items = [], files = [];
+    for (let i = 0; i < atts.length; i++) {
+      const a = atts[i];
+      onStage(atts.length > 1 ? `Dosyalar yükleniyor (${i + 1}/${atts.length})…` : "Dosya yükleniyor…");
+      const name = safeName(a.name, used);
+      const blob = await gh(repoPath("/git/blobs"), { method: "POST", body: { content: await toBase64(a.file), encoding: "base64" } });
+      items.push({ path: `${folder}/${name}`, mode: "100644", type: "blob", sha: blob.sha });
+      files.push({ ad: name, boyut: a.size });
+    }
+    onStage("Dosyalar kaydediliyor…");
+    await ekCommit(items, `Telefondan ekler: ${files.map((f) => f.ad).join(", ").slice(0, 120)}`);
+    return { folder, files };
+  }
+
+  // nova-ekler dali: kod yok; telefondan eklenen dosyalar ve Claude baglama dosyalari burada durur.
+  async function ekHead() {
+    try { return (await gh(repoPath(`/git/ref/heads/${EKLER_BRANCH}`))).object.sha; } catch (e) { if (e.status === 404) return null; throw e; }
+  }
+  async function ekCommit(items, message) {
+    for (let attempt = 0; ; attempt++) {
+      const head = await ekHead();
+      const tree = items.slice();
+      let base = null;
+      if (head) base = (await gh(repoPath(`/git/commits/${head}`))).tree.sha;
+      else tree.push({ path: "README.md", mode: "100644", type: "blob", content:
+        "# Nova ekleri\n\nTelefon uygulamasından isteğe eklenen dosyalar ve Claude bağlama adımları. Bu dalda kod yok.\n" });
+      const t = await gh(repoPath("/git/trees"), { method: "POST", body: base ? { base_tree: base, tree } : { tree } });
+      const c = await gh(repoPath("/git/commits"), { method: "POST", body: { message: `${message} [skip ci]`, tree: t.sha, parents: head ? [head] : [] } });
+      try {
+        if (head) await gh(repoPath(`/git/refs/heads/${EKLER_BRANCH}`), { method: "PATCH", body: { sha: c.sha } });
+        else await gh(repoPath("/git/refs"), { method: "POST", body: { ref: `refs/heads/${EKLER_BRANCH}`, sha: c.sha } });
+        return c.sha;
+      } catch (e) {
+        if (e.status !== 422 || attempt >= 2) throw e; // ayni anda baska yukleme: tekrar dene
+      }
+    }
+  }
+  const bytesB64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t); };
+  async function ekRead(path) {
+    try {
+      const d = await gh(repoPath(`/contents/${path}?ref=${EKLER_BRANCH}`));
+      return new TextDecoder().decode(Uint8Array.from(atob(String(d.content || "").replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+    } catch (e) { if (e.status === 404) return null; throw e; }
+  }
+  async function ekWrite(path, text, message) {
+    await gh(repoPath(`/contents/${path}`), { method: "PUT",
+      body: { message: `${message} [skip ci]`, branch: EKLER_BRANCH, content: bytesB64(new TextEncoder().encode(text)) } });
+  }
+
+  // GitHub anahtarina izin ekleme (ince ayarli anahtar sonradan duzenlenebilir)
+  function permHtml(perms, why) {
+    return `<p class="sub2">GitHub anahtarının ${esc(why)} izni yok. Bir kere eklemen yeterli:</p>
+      <ol class="plain">
+        <li>Aşağıdaki düğmeye bas, <b>Nova iPhone</b> anahtarına dokun.</li>
+        <li><b>Edit</b> → <b>Repository permissions</b> → ${perms.map((x) => `<b>${esc(x)}</b>`).join(" ve ")} → <b>Read and write</b>.</li>
+        <li>En altta <b>Update</b>; sonra buraya dönüp tekrar dene.</li>
+      </ol>`;
+  }
+  function askPermission(perms, why) {
+    sheet(`<h2>İzin gerekiyor</h2>${permHtml(perms, why)}
+      <div class="btns two"><button class="btn" data-close>Kapat</button><a class="btn primary" href="${TOKENS_URL}" target="_blank" rel="noopener noreferrer">${icon("key")}Anahtarı düzenle</a></div>`);
+  }
+
+  // ---------- Claude'u bagla ----------
+  // Telefondan: claude-bagla.yml resmi `claude setup-token`'i GitHub'da calistirir; giris adresi ve kod nova-ekler
+  // dalindaki baglan/<calisma>/ dosyalariyla gidip gelir, anahtar deponun acik anahtariyla sifreli doner ve buradan
+  // secret olarak kaydedilir. Uygulama anahtarin acik halini hic gormez.
+  // Anahtarim var: yapistirilan anahtar burada (seal.js) sifrelenip secret olarak kaydedilir.
+  const CONNECT_WORKFLOW = "claude-bagla.yml";
+  let sealLoad = null;
+  const loadSeal = () => sealLoad || (sealLoad = (async () => {
+    for (const src of ["nacl-fast.min.js", "seal.js"]) {
+      await new Promise((res, rej) => {
+        const el = document.createElement("script");
+        el.src = src;
+        el.onload = res;
+        el.onerror = () => rej(new Error("Şifreleme dosyası yüklenemedi; internete bağlıyken tekrar dene."));
+        document.head.appendChild(el);
+      });
+    }
+  })().catch((e) => { sealLoad = null; throw e; }));
+
+  async function checkClaude() {
+    try {
+      const d = await gh(repoPath("/actions/secrets?per_page=100"));
+      const names = new Set((d.secrets || []).map((x) => x.name));
+      S.claude = names.has("CLAUDE_CODE_OAUTH_TOKEN") ? "uyelik" : names.has("ANTHROPIC_API_KEY") ? "api" : false;
+    } catch (e) {
+      if (e.status === 403 || e.status === 404) S.claude = "izin";
+    }
+    renderClaudeCard();
+  }
+  function renderClaudeCard() {
+    const el = $("#claudeCard");
+    const was = el.hidden;
+    el.hidden = S.claude !== false;
+    if (was && !el.hidden) requestAnimationFrame(() => scrollBottom(true));
+    if (!el.hidden && !el.dataset.ready) {
+      el.dataset.ready = "1";
+      el.innerHTML = `<span class="cc-ic">${icon("key")}</span><div><b>Claude'u bağla</b><small>Nova senin Claude üyeliğinle çalışır. Telefondan 1 dakikada bağlanır, 1 yıl geçerli.</small></div>
+        <button class="act primary" type="button" data-cc>Bağla</button>`;
+      el.querySelector("[data-cc]").addEventListener("click", () => openClaude());
+    }
+  }
+  const claudeState = () => S.claude === "uyelik" ? "Bağlı: Claude üyeliği" : S.claude === "api" ? "Bağlı: API anahtarı" : "";
+
+  function openClaude() {
+    const st = claudeState();
+    let flow = null;
+    sheet(`<h2>Claude'u bağla</h2>
+      <p class="sub2">Nova GitHub'da senin Claude üyeliğinle (Pro ya da Max) çalışır. Bir kere bağlaman yeterli, 1 yıl geçerli.</p>
+      ${st ? `<p class="okline">${icon("check")}${esc(st)}</p>` : ""}
+      <div data-cl>
+        <button class="opt" data-c="phone">${icon("sparkles")}<div><b>Telefondan bağla</b><small>Claude hesabına giriş yap, çıkan kodu buraya yapıştır. Bilgisayar gerekmez.</small></div><em class="rec">Önerilen</em></button>
+        <button class="opt" data-c="paste">${icon("key")}<div><b>Anahtarım var</b><small>Bilgisayarda <code>claude setup-token</code> ile aldığın anahtar ya da Anthropic API anahtarı</small></div></button>
+      </div>`, (body) => {
+      const box = body.querySelector("[data-cl]");
+      body.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-c]");
+        if (!b) return;
+        if (b.dataset.c === "phone") { flow = { cancelled: false, done: false, runId: null }; claudePhone(box, flow); }
+        else claudePaste(box);
+      });
+    }, () => {
+      if (flow && !flow.done) {
+        flow.cancelled = true;
+        if (flow.runId) gh(repoPath(`/actions/runs/${flow.runId}/cancel`), { method: "POST" }).catch(() => { /* bitmis olabilir */ });
+      }
+    });
+  }
+  const waitHtml = (title, text) => `<div class="cwait"><span class="orb"></span><div><b>${esc(title)}</b><small>${esc(text)}</small></div></div>`;
+  function connectError(box, e, again) {
+    const perm = e && (e.status === 403 || e.status === 404) && e.perm;
+    box.innerHTML = perm ? `${permHtml(["Contents", "Secrets"], "Claude'u bağlamak için gereken")}
+        <a class="btn primary wide" href="${TOKENS_URL}" target="_blank" rel="noopener noreferrer">${icon("key")}Anahtarı düzenle</a>`
+      : `<p class="msg">${esc((e && e.message) || "Bir şeyler ters gitti.")}</p>`;
+    box.insertAdjacentHTML("beforeend", `<button class="btn wide" type="button" data-again>${icon("repeat")}Baştan dene</button>`);
+    box.querySelector("[data-again]").addEventListener("click", again);
+  }
+  async function claudePhone(box, flow) {
+    const step = (html) => { if (!flow.cancelled) box.innerHTML = html; };
+    const again = () => { Object.assign(flow, { cancelled: false, done: false, runId: null }); claudePhone(box, flow); };
+    step(waitHtml("Hazırlanıyor…", "GitHub'da Claude girişi başlatılıyor"));
+    try {
+      let pk;
+      try {
+        pk = await gh(repoPath("/actions/secrets/public-key"));
+        if (!(await ekHead())) await ekCommit([], "Nova ekleri dalı");
+      } catch (e) { e.perm = true; throw e; }
+      const started = Date.now();
+      const path = repoPath(`/actions/workflows/${CONNECT_WORKFLOW}/dispatches`);
+      const body = { ref: S.repo.branch, inputs: { anahtar: pk.key, anahtar_id: String(pk.key_id) }, return_run_details: true };
+      let res;
+      try {
+        res = await gh(path, { method: "POST", body });
+      } catch (e) {
+        if (e.status === 404) throw new Error("Depoda Claude bağlama iş akışı yok. Claude'a \"iOS uygulamasını main'e at\" de.");
+        if (e.status !== 422 || !/return_run_details/i.test(e.message)) throw e;
+        delete body.return_run_details;
+        res = await gh(path, { method: "POST", body });
+      }
+      flow.runId = (res && res.workflow_run_id) || await findConnectRun(started, flow);
+      step(waitHtml("Claude hazırlanıyor…", "Yaklaşık 1 dakika. Sonra Claude'a giriş yapacaksın."));
+      const url = String(await pollFile(`baglan/${flow.runId}/adres.txt`, flow, 6 * 60e3)).trim();
+      if (!/^https:\/\/(claude\.ai|platform\.claude\.com|console\.anthropic\.com)\//.test(url)) throw new Error("Claude giriş adresi beklenmedik; baştan dene.");
+      const code = await askCode(box, flow, url);
+      step(waitHtml("Anahtar oluşturuluyor…", "Claude kodu doğruluyor"));
+      await ekWrite(`baglan/${flow.runId}/kod.txt`, code, "Claude giris kodu");
+      const out = JSON.parse(await pollFile(`baglan/${flow.runId}/sonuc.json`, flow, 4 * 60e3));
+      if (!out.ok) throw new Error(out.hata || "Anahtar oluşturulamadı.");
+      if (out.ad !== "CLAUDE_CODE_OAUTH_TOKEN" || !out.encrypted_value) throw new Error("Beklenmedik sonuç; baştan dene.");
+      step(waitHtml("Kaydediliyor…", "Anahtar GitHub'a şifreli kaydediliyor"));
+      await gh(repoPath("/actions/secrets/CLAUDE_CODE_OAUTH_TOKEN"), { method: "PUT", body: { encrypted_value: out.encrypted_value, key_id: String(out.key_id) } });
+      flow.done = true;
+      S.claude = "uyelik";
+      renderClaudeCard();
+      step(`<p class="okline big">${icon("check")}Claude bağlandı</p><p class="sub2">Artık Nova'ya istediğini yazabilirsin. Anahtar 1 yıl geçerli.</p>
+        <button class="btn primary wide" type="button" data-close>Tamam</button>`);
+      toast("Claude bağlandı");
+    } catch (e) {
+      if (flow.cancelled) return;
+      flow.done = true;
+      if (flow.runId) gh(repoPath(`/actions/runs/${flow.runId}/cancel`), { method: "POST" }).catch(() => { /* bitmis */ });
+      connectError(box, e, again);
+    }
+  }
+  async function findConnectRun(started, flow) {
+    for (let i = 0; i < 20 && !flow.cancelled; i++) {
+      await sleep(2000);
+      const d = await gh(repoPath(`/actions/workflows/${CONNECT_WORKFLOW}/runs?per_page=5`));
+      const r = (d.workflow_runs || []).find((x) => Date.parse(x.created_at) > started - 60e3);
+      if (r) return r.id;
+    }
+    throw new Error("GitHub işi başlatamadı; biraz sonra tekrar dene.");
+  }
+  async function pollFile(path, flow, limit) {
+    const end = Date.now() + limit;
+    for (let i = 0; Date.now() < end; i++) {
+      if (flow.cancelled) throw new Error("İptal edildi.");
+      const v = await ekRead(path).catch((e) => { if (e.status === 0) return null; throw e; });
+      if (v) return v;
+      if (i % 4 === 3) {
+        const r = await gh(repoPath(`/actions/runs/${flow.runId}`)).catch(() => null);
+        if (r && r.status === "completed") {
+          const last = await ekRead(path).catch(() => null);
+          if (last) return last;
+          const fin = await ekRead(`baglan/${flow.runId}/sonuc.json`).catch(() => null);
+          const out = fin ? JSON.parse(fin) : null;
+          throw new Error((out && out.hata) || (r.conclusion === "cancelled" ? "İş durduruldu." : "GitHub'daki iş hata verdi; baştan dene."));
+        }
+      }
+      await sleep(2500);
+    }
+    throw new Error("Süre doldu; baştan dene.");
+  }
+  function askCode(box, flow, url) {
+    return new Promise((resolve) => {
+      if (flow.cancelled) return;
+      box.innerHTML = `<ol class="plain">
+          <li>Aşağıdaki düğmeyle <b>Claude'a giriş yap</b> (üyeliğin olan hesapla) ve <b>Authorize</b>'a bas.</li>
+          <li>Çıkan <b>kodu kopyala</b>.</li>
+          <li>Buraya dön, kodu yapıştır, <b>Bağla</b>'ya bas.</li>
+        </ol>
+        <a class="btn primary wide" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon("external")}Claude'a giriş yap</a>
+        <div class="row gap"><input data-code autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Kodu yapıştır" aria-label="Claude kodu"><button class="btn" type="button" data-paste>Yapıştır</button></div>
+        <button class="btn primary wide" type="button" data-send>${icon("check")}Bağla</button>
+        <p class="msg" data-msg></p>`;
+      const inp = box.querySelector("[data-code]");
+      const msg = box.querySelector("[data-msg]");
+      box.querySelector("[data-paste]").addEventListener("click", async () => {
+        try { inp.value = (await navigator.clipboard.readText()).trim(); } catch { inp.focus(); msg.textContent = "Uzun basıp Yapıştır'ı seç."; }
+      });
+      box.querySelector("[data-send]").addEventListener("click", () => {
+        const v = inp.value.replace(/\s+/g, "");
+        if (!/^[A-Za-z0-9_\-.~#%+=/]{8,2048}$/.test(v)) { msg.textContent = "Bu Claude'un verdiği koda benzemiyor; sayfadaki kodu kopyalayıp yapıştır."; return; }
+        resolve(v);
+      });
+    });
+  }
+  function claudePaste(box) {
+    box.innerHTML = `<p class="sub2">Claude üyelik anahtarı <code>sk-ant-oat01-</code>, API anahtarı <code>sk-ant-api03-</code> ile başlar.
+        Anahtar telefonda şifrelenir ve sadece GitHub'a gider; burada saklanmaz.</p>
+      <div class="row"><input data-key type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Claude anahtarı"><button class="btn" type="button" data-paste>Yapıştır</button></div>
+      <button class="btn primary wide" type="button" data-save>${icon("key")}Kaydet</button>
+      <p class="msg" data-msg></p>
+      <details><summary>Bilgisayardan anahtar alma</summary><div class="md">${md(CLAUDE_HELP_PC)}</div></details>`;
+    const inp = box.querySelector("[data-key]");
+    const msg = box.querySelector("[data-msg]");
+    box.querySelector("[data-paste]").addEventListener("click", async () => {
+      try { inp.value = (await navigator.clipboard.readText()).trim(); } catch { inp.focus(); msg.textContent = "Uzun basıp Yapıştır'ı seç."; }
+    });
+    const save = box.querySelector("[data-save]");
+    save.addEventListener("click", async () => {
+      const v = inp.value.replace(/\s+/g, "");
+      const name = /^sk-ant-oat\d\d-[\w-]{20,}$/.test(v) ? "CLAUDE_CODE_OAUTH_TOKEN" : /^sk-ant-api\d\d-[\w-]{20,}$/.test(v) ? "ANTHROPIC_API_KEY" : "";
+      if (!name) { msg.className = "msg"; msg.textContent = "Bu bir Claude anahtarına benzemiyor (sk-ant-oat01-… ya da sk-ant-api03-…)."; return; }
+      save.disabled = true;
+      msg.className = "msg ok";
+      msg.textContent = "Kaydediliyor…";
+      try {
+        await loadSeal();
+        const pk = await gh(repoPath("/actions/secrets/public-key")).catch((e) => { e.perm = true; throw e; });
+        const encrypted = window.novaSeal(v, pk.key);
+        inp.value = "";
+        await gh(repoPath(`/actions/secrets/${name}`), { method: "PUT", body: { encrypted_value: encrypted, key_id: String(pk.key_id) } })
+          .catch((e) => { e.perm = true; throw e; });
+        S.claude = name === "ANTHROPIC_API_KEY" ? (S.claude === "uyelik" ? "uyelik" : "api") : "uyelik";
+        renderClaudeCard();
+        box.innerHTML = `<p class="okline big">${icon("check")}${name === "ANTHROPIC_API_KEY" ? "API anahtarı kaydedildi" : "Claude bağlandı"}</p>
+          <p class="sub2">${name === "ANTHROPIC_API_KEY" ? "Üyelik anahtarı da varsa önce üyelik kullanılır. API kullanımı istek başına ücretlidir." : "Artık Nova'ya istediğini yazabilirsin."}</p>
+          <button class="btn primary wide" type="button" data-close>Tamam</button>`;
+        toast("Kaydedildi");
+      } catch (e) {
+        save.disabled = false;
+        msg.className = "msg";
+        if (e.perm && (e.status === 403 || e.status === 404)) { msg.innerHTML = ""; box.insertAdjacentHTML("afterbegin", permHtml(["Secrets"], "secret kaydetme")); }
+        else msg.textContent = e.message || "Kaydedilemedi.";
+      }
+    });
+  }
+
   async function dispatch(text, o = {}) {
     const mode = o.mode || prefs.mode;
     const effort = o.effort || prefs.effort;
     const devam = o.devam ?? prefs.devam;
     const m = modeOf(mode) || MODES[0];
-    const pend = { text, mode, effort, at: Date.now() };
+    const atts = o.atts || [];
+    let ekler = String(o.ekler || "").trim();
+    let files = (o.files || []).slice();
+    const pend = { text, mode, effort, at: Date.now(), files: [...files, ...atts.map((a) => ({ ad: a.name, boyut: a.size }))] };
     S.pending.push(pend);
     savePending();
-    if (input.value.trim() === text) { input.value = ""; store.del("nova.draft"); autosize(); }
+    const typed = input.value.trim();
+    if (typed === text || (atts.length && !typed)) { input.value = ""; store.del("nova.draft"); autosize(); }
+    if (atts.length) clearAtts(true);
     S.sending = true;
     updateSend();
     render();
     scrollBottom(true);
     const path = repoPath(`/actions/workflows/${WORKFLOW}/dispatches`);
-    const body = { ref: S.repo.branch, inputs: { mode: m.value, description: text, effort, devam: devam ? "true" : "false" },
-      return_run_details: true };
     try {
+      if (atts.length) {
+        let up;
+        try {
+          up = await uploadAtts(atts, (t) => { pend.stage = t; render(); });
+        } catch (e) {
+          e.upload = true;
+          throw e;
+        }
+        ekler = [ekler, up.folder].filter(Boolean).join(" ");
+        files = [...files, ...up.files];
+        pend.files = files;
+        pend.stage = "";
+        for (const a of atts) if (a.url) URL.revokeObjectURL(a.url);
+      }
+      if (ekler) pend.ekler = ekler;
+      savePending();
+      render();
+      const inputs = { mode: m.value, description: text, effort, devam: devam ? "true" : "false" };
+      if (ekler) inputs.ekler = ekler;
+      const body = { ref: S.repo.branch, inputs, return_run_details: true };
       let res;
       try {
         res = await gh(path, { method: "POST", body });
@@ -739,14 +1116,16 @@
         res = await gh(path, { method: "POST", body });
       }
       const id = res && (res.workflow_run_id || res.id);
-      if (id) { pend.id = id; S.local[id] = { text, mode, effort, at: pend.at }; saveLocal(); savePending(); }
+      if (id) { pend.id = id; S.local[id] = { text, mode, effort, at: pend.at, ekler, files }; saveLocal(); savePending(); }
       S.fastUntil = Date.now() + 90e3;
       toast(mode === "soru" ? "Soru gönderildi" : "Nova'ya gönderildi");
     } catch (e) {
       S.pending = S.pending.filter((p) => p !== pend);
       savePending();
-      if (!input.value) { input.value = text; autosize(); }
-      if (e.status === 422 && /mode|input|value/i.test(e.message)) {
+      if (!input.value && !(atts.length && text === "Eklediğim dosyalara bak.")) { input.value = text; autosize(); }
+      if (atts.length && e.upload) { S.atts = atts.concat(S.atts); renderAtts(); }
+      if (e.upload && (e.status === 403 || e.status === 404)) askPermission(["Contents"], "dosya yükleme");
+      else if (e.status === 422 && /mode|input|value|ekler/i.test(e.message)) {
         setBanner("Depodaki Nova iş akışı bu uygulamadan eski. Claude'a \"iOS uygulamasını main'e at\" de, sonra tekrar gönder.", "err");
       } else onError(e);
     } finally {
@@ -756,8 +1135,9 @@
       refresh({ quiet: true });
     }
   }
-  function askQueue(run, text) {
-    const old = infoOf(run).text || run.title;
+  function askQueue(run, text, atts = []) {
+    const info = infoOf(run);
+    const old = info.text || run.title;
     sheet(`<h2>Sırada bekleyen bir iş var</h2>
       <p class="sub2">GitHub aynı anda bir iş çalıştırır ve sırada sadece bir iş bekletir. Yeni iş gelince bekleyen iptal olur.</p>
       <div class="req">${esc(old)}</div>
@@ -774,9 +1154,9 @@
           S.quiet.add(run.id);
           try { await gh(repoPath(`/actions/runs/${run.id}/cancel`), { method: "POST" }); } catch { /* zaten basladiysa */ }
           input.value = "";
-          await dispatch(`${old}\n\nAyrıca: ${text}`, { mode: infoOf(run).mode || prefs.mode });
+          await dispatch(`${old}\n\nAyrıca: ${text}`, { mode: info.mode || prefs.mode, atts, ekler: info.ekler, files: info.files });
         } else {
-          await dispatch(text);
+          await dispatch(text, { atts });
         }
       });
     });
@@ -796,13 +1176,14 @@
     else if (act === "img") openViewer(run, Number(btn.dataset.i) || 0);
     else if (act === "cancel") confirmCancel(run);
     else if (act === "retry") retry(run);
-    else if (act === "cont") dispatch("devam et", { mode: infoOf(run).mode || "do" });
+    else if (act === "cont") { const i = infoOf(run); dispatch("devam et", { mode: i.mode || "do", ekler: i.ekler, files: i.files }); }
     else if (act === "log") openLog(run);
+    else if (act === "claude") openClaude();
   });
   function retry(run) {
-    const { text, mode, effort } = infoOf(run);
+    const { text, mode, effort, ekler, files } = infoOf(run);
     if (!text) { input.value = run.title; autosize(); updateSend(); input.focus(); return; }
-    dispatch(text, { mode: mode || prefs.mode, effort: effort || prefs.effort });
+    dispatch(text, { mode: mode || prefs.mode, effort: effort || prefs.effort, ekler, files });
   }
   function confirmCancel(run) {
     sheet(`<h2>İşi durdur?</h2><p class="sub2">Nova o ana kadar yaptığını kaydetmeden durur.</p>
@@ -838,7 +1219,7 @@
     const title = running ? (st === "running" ? "Nova çalışıyor" : "Sırada") : st === "basarili" && mode === "soru" ? "Cevap" : d.title;
     const meta = [modeOf(mode)?.label, effortOf(effort)?.label, when(run.created), `#${run.no}`].filter(Boolean).join(" · ");
     const parts = [`<h2>${esc(title)}</h2><p class="sub2">${esc(meta)}</p>`];
-    parts.push(`<div class="req">${cont ? `<b>${cont}. devam</b> · ` : ""}${esc(text || run.title)}</div>`);
+    parts.push(`<div class="req">${cont ? `<b>${cont}. devam</b> · ` : ""}${esc(text || run.title)}${filesHtml(infoOf(run).files)}</div>`);
     if (res && res.ozet) parts.push(`<div class="md">${md(res.ozet)}</div>`);
     else if (!running && !res) parts.push(`<p class="sub2 gap">${S.failed.has(run.id) ? "Sonuç paketi indirilemedi." : "Bu iş için sonuç paketi yok (uygulamadan önceki bir iş olabilir)."} Ayrıntılar GitHub'da.</p>`);
     if (res && res.devam) parts.push(`<p class="sub2 gap">Süre doldu; iş yeni bir çalışmada kaldığı yerden devam ediyor.</p>`);
@@ -860,7 +1241,7 @@
     if (running) btns.push(`<button class="btn danger" data-b="cancel">${icon("stop")}Durdur</button>`);
     if (res && res.ozet) btns.push(`<button class="btn" data-b="speak">${icon("volume")}Sesli oku</button>`, `<button class="btn" data-b="copy">${icon("copy")}Kopyala</button>`);
     if (!running) btns.push(`<button class="btn" data-b="log">${icon("terminal")}Tam kayıt</button>`, `<button class="btn" data-b="retry">${icon("repeat")}Tekrar gönder</button>`);
-    if (st === "anahtar-yok" || st === "anahtar") btns.unshift(`<a class="btn primary" href="https://github.com/${esc(S.repo.full)}/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">${icon("key")}GitHub'da secret ekle</a>`);
+    if (st === "anahtar-yok" || st === "anahtar") btns.unshift(`<button class="btn primary" data-b="claude">${icon("key")}Claude'u bağla</button>`);
     btns.push(`<a class="btn" href="${esc(run.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}GitHub'da aç</a>`);
     parts.push(`<div class="btns two">${btns.join("")}</div>`);
 
@@ -881,6 +1262,7 @@
         else if (k === "copy") copyText(plain(res.ozet));
         else if (k === "log") { closeSheet(); openLog(run); }
         else if (k === "retry") { closeSheet(); retry(run); }
+        else if (k === "claude") openClaude();
       });
     });
   }
@@ -966,7 +1348,10 @@
 
   // ---------- alt sayfa ----------
   let sheetDrag = null;
-  function sheet(html, onOpen) {
+  let sheetOnClose = null;
+  function sheet(html, onOpen, onClose) {
+    if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+    sheetOnClose = onClose || null;
     const el = $("#sheet");
     const body = $("#sheetBody");
     const fresh = body.cloneNode(false);
@@ -978,6 +1363,7 @@
     if (onOpen) onOpen(fresh);
   }
   function closeSheet() {
+    if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
     const el = $("#sheet");
     el.classList.remove("open");
     $(".sheet-card", el).style.transform = "";
@@ -1086,10 +1472,11 @@
       </div>
       <h3>Renk</h3>
       <div class="seg">${THEMES.map((t) => `<button data-theme="${t.key}" class="${prefs.theme === t.key ? "sel" : ""}"><i class="tdot tdot-${t.key || "nova"}"></i>${t.label}</button>`).join("")}</div>
-      <h3>Claude anahtarı</h3>
-      <p class="sub2">Nova GitHub'da senin Claude üyeliğinle çalışır. Depoda <code>CLAUDE_CODE_OAUTH_TOKEN</code> secret'ı yoksa işler "Claude anahtarı eklenmemiş" der.</p>
-      <details><summary>Nasıl eklenir? (bilgisayardan, bir kere)</summary><div class="md">${md(CLAUDE_HELP)}</div></details>
-      <a class="btn wide" href="https://github.com/${esc(S.repo ? S.repo.full : "")}/settings/secrets/actions" target="_blank" rel="noopener noreferrer">${icon("key")}GitHub'da secret'lar</a>
+      <h3>Claude</h3>
+      <div class="set">
+        <div class="set-row">${icon("key")}<div>${esc(claudeState() || (S.claude === false ? "Bağlı değil" : "Durum bilinmiyor"))}<small>Nova GitHub'da senin Claude üyeliğinle çalışır</small></div>
+          <button class="act${S.claude === false ? " primary" : ""}" data-s="claude">${S.claude === "uyelik" || S.claude === "api" ? "Yenile" : "Bağla"}</button></div>
+      </div>
       <h3>Uygulama</h3>
       <div class="btns two">
         <a class="btn" href="https://github.com/${esc(S.repo ? S.repo.full : "")}/actions/workflows/${WORKFLOW}" target="_blank" rel="noopener noreferrer">${icon("external")}GitHub'da işler</a>
@@ -1118,6 +1505,7 @@
         const k = b.dataset.s;
         if (k === "test") speak("test", "Merhaba, ben Nova. İşin bitince özeti böyle okurum.");
         else if (k === "repo") { closeSheet(); showSetup("repo"); }
+        else if (k === "claude") openClaude();
         else if (k === "update") {
           try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch { /* yok */ }
           location.reload();
@@ -1137,10 +1525,10 @@
       });
     });
   }
-  const CLAUDE_HELP = "1. Claude Code'u kur: Windows'ta PowerShell'i aç ve `irm https://claude.ai/install.ps1 | iex` yaz.\n" +
+  const CLAUDE_HELP_PC = "1. Claude Code'u kur: Windows'ta PowerShell'i aç ve `irm https://claude.ai/install.ps1 | iex` yaz.\n" +
     "2. Aynı pencerede `claude setup-token` yaz. Tarayıcıda Claude hesabınla izin ver; çıkan `sk-ant-oat01-` ile başlayan anahtarı kopyala.\n" +
-    "3. GitHub'da depoda **Settings → Secrets and variables → Actions → New repository secret**: Name `CLAUDE_CODE_OAUTH_TOKEN`, Secret kopyaladığın anahtar.\n\n" +
-    "Anahtar 1 yıl geçerli; kimseyle paylaşma.";
+    "3. Anahtarı telefona gönder (ör. kendine not), yukarıya yapıştır, **Kaydet**.\n\n" +
+    "API anahtarı: console.anthropic.com → API Keys (istek başına ücretli). Anahtarları kimseyle paylaşma.";
   $("#settingsBtn").addEventListener("click", openSettings);
   $("#refreshBtn").addEventListener("click", () => { S.failed.clear(); refresh(); });
   $("#moreBtn").addEventListener("click", async () => {
@@ -1297,6 +1685,7 @@
     S.firstLoad = true;
     render();
     refresh();
+    checkClaude();
   }
 
   // ---------- klavye ve ekran ----------
@@ -1328,6 +1717,15 @@
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
   input.addEventListener("focus", () => setTimeout(() => scrollBottom(true), 250));
   $("#composer").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  $("#attachBtn").addEventListener("click", () => $("#fileInput").click());
+  $("#fileInput").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+  $("#atts").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rm]");
+    if (!b) return;
+    const [a] = S.atts.splice(Number(b.dataset.rm), 1);
+    if (a && a.url) URL.revokeObjectURL(a.url);
+    renderAtts();
+  });
   for (const el of document.querySelectorAll("[data-icon]")) el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon));
 
   applyTheme();
